@@ -11,9 +11,14 @@ from alembic.config import Config
 from psycopg.rows import dict_row
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 Row = dict[str, Any]
 HEAD = "002_integrity"
+
+
+class ConfigurationError(ValueError):
+    """Safe to print. Never include an input URL or raw exception here."""
 
 
 class Problem(Exception):
@@ -42,13 +47,50 @@ def mode():
     return value
 
 
-@lru_cache
-def engine():
-    url = make_url(secret("DATABASE_URL")).set(drivername="postgresql+psycopg")
+def trusted_proxy():
+    trusted = os.getenv("TRUSTED_PROXY", "").strip()
+    if "*" in trusted or (mode() == "production" and not trusted):
+        raise ConfigurationError("Set TRUSTED_PROXY to the trusted TLS proxy IPs or CIDRs.")
+    return trusted
+
+
+def database_url():
+    raw = secret("DATABASE_URL").strip()
+    if not raw:
+        raise ConfigurationError("Set DATABASE_URL or DATABASE_URL_FILE to a PostgreSQL URL.")
+    try:
+        url = make_url(raw)
+    except (ArgumentError, ValueError):
+        raise ConfigurationError(
+            "Invalid DATABASE_URL. Paste only the PostgreSQL URL, without quotes or a variable name."
+        ) from None
+    if url.get_backend_name() not in {"postgres", "postgresql"}:
+        raise ConfigurationError("DATABASE_URL must use PostgreSQL.")
+    url = url.set(drivername="postgresql+psycopg")
+    if mode() == "production" and os.getenv("RENDER") == "true":
+        if url.host and url.host.startswith("dpg-") and "." not in url.host:
+            raise ConfigurationError(
+                "Render's internal PostgreSQL hostname cannot verify the server certificate. "
+                "Use the External Database URL in DATABASE_URL."
+            )
+        # Managed database URLs often omit libpq parameters. Always authenticate
+        # the server and preserve an explicitly configured private CA bundle.
+        url = url.update_query_dict(
+            {
+                "sslmode": "verify-full",
+                "sslrootcert": url.query.get("sslrootcert", "system"),
+            }
+        )
     if mode() == "production" and (
         not url.password or url.query.get("sslmode") != "verify-full" or not url.host
     ):
-        raise ValueError("Production requires authenticated verify-full PostgreSQL")
+        raise ConfigurationError("Production requires authenticated verify-full PostgreSQL")
+    return url
+
+
+@lru_cache
+def engine():
+    url = database_url()
     pool_size = int(os.getenv("POOL_SIZE", "8"))
     if not 1 <= pool_size <= 64:
         raise ValueError("POOL_SIZE must be between 1 and 64")

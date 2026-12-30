@@ -11,7 +11,13 @@ from .models import Revision, Rule
 def parser():
     root = argparse.ArgumentParser(prog="aftercheck")
     commands = root.add_subparsers(dest="command", required=True)
-    for name in ("migrate", "api", "worker", "worker-health"):
+    api = commands.add_parser("api")
+    api.add_argument(
+        "--migrate",
+        action="store_true",
+        help="Apply migrations before serving on a single instance",
+    )
+    for name in ("migrate", "worker", "worker-health"):
         commands.add_parser(name)
     for name in (
         "project",
@@ -118,13 +124,15 @@ def run(args):
     elif args.command == "api":
         import uvicorn
 
-        trusted = os.getenv("TRUSTED_PROXY", "")
-        if "*" in trusted:
-            raise ValueError("Explicit trusted proxies required")
+        storage.engine()
+        trusted = storage.trusted_proxy()
+        render_web = os.getenv("RENDER") == "true" and os.getenv("RENDER_SERVICE_TYPE") == "web"
+        if args.migrate:
+            storage.migrate()
         uvicorn.run(
             "aftercheck_server.api:app",
-            host=os.getenv("BIND", "127.0.0.1"),
-            port=int(os.getenv("PORT", "8000")),
+            host=os.getenv("BIND", "0.0.0.0" if render_web else "127.0.0.1"),
+            port=int(os.getenv("PORT", "10000" if render_web else "8000")),
             proxy_headers=bool(trusted),
             forwarded_allow_ips=trusted,
             access_log=False,
@@ -174,6 +182,8 @@ def main():
         raise SystemExit(run(parser().parse_args()))
     except storage.Problem as exc:
         print(exc.code, exc.detail, file=sys.stderr)
+    except storage.ConfigurationError as exc:
+        print(str(exc), file=sys.stderr)
     except Exception as exc:
         print(
             type(exc).__name__,

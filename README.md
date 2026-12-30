@@ -6,6 +6,8 @@ AfterCheck records evidence from your backend, checks each deadline, and keeps a
 
 **Author** · techytcm · [MIT](LICENSE) · Python, FastAPI and PostgreSQL
 
+Deploying the Docker image on Render? Follow the [Render setup guide](docs/render.md) to connect PostgreSQL, migrate the schema and start the worker. The local Compose database stays on your machine.
+
 ```mermaid
 sequenceDiagram
     participant P as Payment service

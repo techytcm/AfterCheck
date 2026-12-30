@@ -19,7 +19,7 @@ from starlette.exceptions import HTTPException
 
 from . import auth, domain, notifications, queries
 from .models import Event, Identifier, Name, Reason, Receipt, Revision, Rule
-from .storage import HEAD, Problem, engine, mode, required, transaction
+from .storage import HEAD, Problem, engine, mode, required, transaction, trusted_proxy
 
 counts: Counter[str] = Counter()
 mutex = Lock()
@@ -28,10 +28,7 @@ mutex = Lock()
 @asynccontextmanager
 async def lifespan(app):
     engine()
-    if mode() == "production" and (
-        not os.getenv("TRUSTED_PROXY") or "*" in os.environ["TRUSTED_PROXY"]
-    ):
-        raise ValueError("Production requires a trusted TLS proxy")
+    trusted_proxy()
     if not targets:
         print(json.dumps({"warning": "Alerting disabled"}), flush=True)
     yield
