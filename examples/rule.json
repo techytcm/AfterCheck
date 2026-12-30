@@ -1,0 +1,1 @@
+{"name":"Paid course must unlock","trigger":"payment.success","expect":"course.enrolled","timeout_seconds":300,"enabled":true}

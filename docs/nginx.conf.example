@@ -1,0 +1,35 @@
+# Include in the nginx http block. Use a private ingress and real certificates.
+limit_req_zone $binary_remote_addr zone=aftercheck:10m rate=20r/s;
+upstream aftercheck_api {
+    server 127.0.0.1:8000;
+    # Add additional private API replicas here.
+}
+server {
+    listen 443 ssl;
+    server_name monitor.example.org;
+    ssl_certificate /run/tls/server.crt;
+    ssl_certificate_key /run/tls/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log off;
+    error_log /var/log/nginx/aftercheck-error.log crit;
+    client_max_body_size 32k;
+    limit_req zone=aftercheck burst=40 nodelay;
+    limit_req_status 429;
+    error_page 429 = @throttled;
+    error_page 413 = @oversized;
+    location @throttled {
+        default_type application/problem+json;
+        add_header Retry-After 2 always;
+        return 429 '{"status":429,"title":"Too many requests","code":"rate_limited","detail":"Retry later","request_id":"$request_id"}';
+    }
+    location @oversized {
+        default_type application/problem+json;
+        return 413 '{"status":413,"title":"Body too large","code":"too_large","detail":"Reduce request size","request_id":"$request_id"}';
+    }
+    location / {
+        proxy_set_header Host monitor.example.org;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass http://aftercheck_api;
+    }
+}

@@ -1,0 +1,59 @@
+name: verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install uv==0.12.19
+      - run: uv sync --locked
+      - run: |
+          uv run ruff format --check
+          uv run ruff check
+          uv run mypy
+          uv run python -m build --no-isolation
+          uv run python -m build --no-isolation sdk/python
+          uv run python scripts/check_artifacts.py
+          uv venv .venv-sdk --python 3.12
+          uv pip install --python .venv-sdk/bin/python sdk/python/dist/*.whl
+      - name: Exercise PostgreSQL and local senders
+        run: |
+          set -eu
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          docker run -d --name ac-test -e POSTGRES_PASSWORD="$password" -p 127.0.0.1:15432:5432 postgres:17-alpine
+          for i in $(seq 1 40); do
+            docker exec ac-test pg_isready -h 127.0.0.1 -U postgres && break
+            sleep 1
+          done
+          export DATABASE_URL="postgresql+psycopg://postgres:$password@127.0.0.1:15432/postgres"
+          export AFTERCHECK_MODE=local
+          uv run aftercheck migrate
+          SDK_PYTHON="$PWD/.venv-sdk/bin/python" RUN_BROWSER=1 uv run pytest -q
+          uv run python benchmarks/run.py --profile ci
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ./scripts/bootstrap
+          ./scripts/bootstrap
+          docker compose up -d --build
+          ./scripts/demo > "$RUNNER_TEMP/demo.log"
+          if grep -Eq 'ac_[a-f0-9]{16}\.[A-Za-z0-9_-]{43}' "$RUNNER_TEMP/demo.log"; then exit 1; fi
+          docker compose exec -T api cat LICENSE | cmp - LICENSE
+          docker compose exec -T api python -c 'import importlib.metadata as m; assert m.metadata("aftercheck-server")["Author"]=="techytcm"'
+          ./scripts/restore-check
+          ./scripts/demo
+      - if: always()
+        run: docker compose down -v

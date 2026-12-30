@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+umask 077
+mkdir -p .secrets
+chmod 700 .secrets
+generate() {
+    if [ ! -e "$1" ]; then
+        value=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+        [ "${#value}" -eq 64 ]
+        (set -C; printf '%s\n' "$value" > "$1")
+    fi
+    [ -s "$1" ]
+}
+generate .secrets/postgres
+generate .secrets/signing
+if [ ! -e .secrets/database ]; then
+    (set -C; printf 'postgresql+psycopg://aftercheck:%s@db:5432/aftercheck\n' "$(cat .secrets/postgres)" > .secrets/database)
+fi
+# Private parent directory, individual read-only mounts for distinct container UIDs.
+chmod 444 .secrets/postgres .secrets/signing .secrets/database
+printf '%s\n' "Local demo secrets ready. Existing values preserved."

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Verify a synthetic demo restore in a second, network-disabled PostgreSQL container.
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+name="aftercheck-restore-$$"
+engine=${ENGINE:-docker}
+compose_local() {
+    if [ "$engine" = podman ]; then
+        podman-compose -p "${COMPOSE_PROJECT_NAME:-aftercheck}" exec -T db "$@"
+    else
+        docker compose exec -T db "$@"
+    fi
+}
+cleanup() {
+    if [ -n "${container:-}" ]; then "$engine" stop "$container" >/dev/null; fi
+    rm -f "$tmp/demo.dump" "$tmp/expected" "$tmp/restored"
+    rmdir "$tmp"
+}
+trap cleanup EXIT
+query="SELECT version_num FROM alembic_version; SELECT event_id,reference,received_at FROM events ORDER BY project,event_id; SELECT id,state FROM incidents ORDER BY project,id; SELECT id,state FROM jobs ORDER BY project,id; SELECT id,action FROM history ORDER BY project,id;"
+compose_local pg_dump -U aftercheck -Fc aftercheck > "$tmp/demo.dump"
+compose_local psql -XAt -v ON_ERROR_STOP=1 -U aftercheck -c "$query" > "$tmp/expected"
+container=$("$engine" run --rm -d --network none --name "$name" -e POSTGRES_HOST_AUTH_METHOD=trust docker.io/library/postgres:17-alpine -c listen_addresses='')
+i=0
+until "$engine" exec "$container" psql -U postgres -Atc "SELECT pg_is_in_recovery()" >/dev/null 2>&1 && "$engine" exec "$container" sh -c 'test "$(cat /proc/1/comm)" = postgres'; do
+    i=$((i+1))
+    [ "$i" -lt 60 ] || exit 1
+    sleep 1
+done
+"$engine" exec -i "$container" pg_restore --exit-on-error --no-owner --no-acl -U postgres -d postgres < "$tmp/demo.dump"
+"$engine" exec "$container" psql -XAt -v ON_ERROR_STOP=1 -U postgres -c "$query" > "$tmp/restored"
+cmp "$tmp/expected" "$tmp/restored"
+echo "Isolated restore verified"

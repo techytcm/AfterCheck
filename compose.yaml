@@ -1,0 +1,75 @@
+name: aftercheck
+x-settings: &settings
+  AFTERCHECK_MODE: demo
+  DATABASE_URL_FILE: /app/mounts/database
+  DESTINATIONS: '{"demo":{"sink":{"type":"webhook","url":"http://receiver:8081/hook","secret":"DEMO_SIGNING"}}}'
+x-app: &app
+  image: localhost/aftercheck:local
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  volumes: ["./.secrets/database:/app/mounts/database:ro,z"]
+  environment: *settings
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: aftercheck
+      POSTGRES_DB: aftercheck
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./.secrets/postgres:/run/secrets/postgres:ro,z
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "aftercheck", "-d", "aftercheck"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *app
+    build: .
+    command: [aftercheck, migrate]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *app
+    pull_policy: never
+    environment:
+      <<: *settings
+      BIND: 0.0.0.0
+    ports: ["127.0.0.1:${AFTERCHECK_PORT:-8000}:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  receiver:
+    <<: *app
+    pull_policy: never
+    environment:
+      BIND: 0.0.0.0
+      PORT: 8081
+      CAPTURE_DB: /tmp/capture.sqlite
+      RECEIVER_KEYS: /app/mounts/signing
+    volumes: ["./.secrets/signing:/app/mounts/signing:ro,z"]
+    command: [python, examples/webhook_receiver/receiver.py]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  worker:
+    <<: *app
+    pull_policy: never
+    environment:
+      <<: *settings
+      DEMO_SIGNING_FILE: /app/mounts/signing
+    volumes:
+      - ./.secrets/database:/app/mounts/database:ro,z
+      - ./.secrets/signing:/app/mounts/signing:ro,z
+    command: [aftercheck, worker]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      receiver: {condition: service_started}
+volumes:
+  data:
