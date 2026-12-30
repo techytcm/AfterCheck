@@ -15,14 +15,23 @@ const child = spawn(process.env.CHROME_BIN || 'google-chrome', [
   '--disable-default-apps', '--disable-extensions', '--disable-component-update',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   '--user-data-dir=' + profile, '--remote-debugging-port=0', 'about:blank'
-], {stdio: 'ignore', env: {HOME: profile, PATH: process.env.PATH}})
+], {stdio: ['ignore', 'ignore', 'pipe'], env: {HOME: profile, PATH: process.env.PATH}})
+let startupError
+let stderr = ''
+child.on('error', error => { startupError = error })
+child.stderr.setEncoding('utf8')
+child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000) })
 try {
   let port
-  for (let i=0; i<70 && !port; i++) {
-    await sleep(60)
+  for (let i=0; i<100 && !port; i++) {
+    if (startupError) throw startupError
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw Error(`Chrome exited before DevTools became available: ${stderr.trim()}`)
+    }
+    await sleep(100)
     try { port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0] } catch {}
   }
-  assert(port, 'Chrome failed to start')
+  if (!port) throw Error(`Chrome did not expose DevTools within 10 seconds: ${stderr.trim()}`)
   const tabs = await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()
   const socket = new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl)
   await once(socket,'open')
@@ -77,7 +86,6 @@ try {
   assert(!traffic.some(t=>t.includes('/v1/events')))
   socket.close()
 } finally {
-  child.kill()
-  if(child.exitCode===null && child.signalCode===null) await once(child,'exit')
+  if(child.exitCode===null && child.signalCode===null && child.kill()) await once(child,'exit')
   await rm(profile,{recursive:true,force:true,maxRetries:3})
 }
