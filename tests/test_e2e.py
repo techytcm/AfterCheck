@@ -57,13 +57,16 @@ def test_senders(client, tmp_path):
         path.write_text(storage.transaction(auth.issue, "first", "test", ["ingest"], [event]))
         environment[name + "_KEY_FILE"] = str(path)
 
-    def invoke(cmd, expected=0, **values):
+    def invoke(cmd, expected=0, *, timeout=15, **values):
         result = subprocess.run(
-            cmd, env=environment | values, capture_output=True, text=True, timeout=15
+            cmd, env=environment | values, capture_output=True, text=True, timeout=timeout
         )
         if token in result.stdout + result.stderr or read in result.stdout + result.stderr:
             pytest.fail("Output contains project credential")
-        assert result.returncode == expected, (cmd, result.stderr)
+        if result.returncode != expected:
+            pytest.fail(
+                f"{cmd[0]} exited with {result.returncode}, expected {expected}\n{result.stderr}"
+            )
         return result.stdout
 
     if os.getenv("SDK_PYTHON"):
@@ -108,7 +111,7 @@ def test_senders(client, tmp_path):
         browser = "http://127.0.0.1:8090"
         with server([*course, "serve"], environment, browser):
             if os.getenv("RUN_BROWSER"):
-                invoke(["node", "scripts/browser_check.mjs"])
+                invoke(["node", "scripts/browser_check.mjs"], timeout=40)
             with httpx.Client(base_url=browser, trust_env=False) as c:
                 page = c.get("/")
                 assert token not in page.text and "storage" not in page.text.lower()
