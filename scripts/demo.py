@@ -94,7 +94,11 @@ def main():
             iid = alert["incident_id"]
             row = api.get(f"/v1/incidents/{iid}").raise_for_status().json()
             assert row["state"] == "resolved" and row["evidence_state"] == "recovered"
-            print("docker compose exec api aftercheck timeline demo", iid)
+            print(
+                os.getenv("AFTERCHECK_DEMO_COMPOSE", "docker compose"),
+                "exec api aftercheck timeline demo",
+                iid,
+            )
         finally:
             storage.transaction(auth.revoke, "demo", "demo", token.split(".")[0])
 

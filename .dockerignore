@@ -13,7 +13,8 @@
 !sdk/python/src/aftercheck/py.typed
 !examples/
 !examples/**/*.py
-!examples/**/*.csv
+!examples/reconciliation/payments.csv
+!examples/reconciliation/enrollments.csv
 !examples/rule.json
 !scripts/
 !scripts/demo.py
@@ -21,3 +22,11 @@
 **/.env*
 **/*.pem
 **/*.key
+**/.secrets/
+**/*.sqlite*
+**/*.secret
+**/*.p12
+**/*.dump
+**/*.log
+**/dist/
+**/build/

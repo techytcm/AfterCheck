@@ -1,6 +1,6 @@
 # Development and verification
 
-Use Python 3.12, uv 0.12.19, a **disposable local** PostgreSQL 17 cluster with database creation permission, Node.js 22 and curl. Keep credentials in a protected shell or secret file. Set `DATABASE_URL` to the local PostgreSQL URL and `AFTERCHECK_MODE=local`. The test suite creates and drops its own random database. Tests using PostgreSQL skip when the variable is absent. A skipped database suite does not constitute a release check.
+Use Python 3.12, uv 0.12.19, a **disposable local** PostgreSQL 17 cluster with database creation permission, Node.js 22, OpenSSL and curl. Keep credentials in a protected shell or secret file. Set `DATABASE_URL` to the local PostgreSQL URL and `AFTERCHECK_MODE=local`. The test suite creates and drops its own random database. Tests using PostgreSQL skip when the variable is absent. A skipped database suite does not constitute a release check.
 
 ```sh
 uv sync --locked

@@ -4,7 +4,7 @@
 
 Start with the [local demo](../README.md). It uses private generated secrets, a loopback API, one worker, a test receiver and PostgreSQL 17. Docker [dependency conditions](https://docs.docker.com/compose/how-tos/startup-order/) gate migration on database health and the other services on migration success. Bootstrap stores read-only files in a mode-0700 directory. Each service sees only the files it needs via read-only mounts. The demo database role owns this synthetic database. Never expose its port or reuse its credentials in production.
 
-For Podman on a host with podman-compose, use `./scripts/bootstrap`, `podman-compose up -d --build`, then `podman-compose exec -T api python scripts/demo.py`. Leave the SELinux shared-file labels on the individual demo mounts. The demo script runs inside the API container.
+For Podman on a host with podman-compose, use `./scripts/bootstrap`, `podman-compose up -d --build`, then `./scripts/demo`. Leave the SELinux shared-file labels on the individual demo mounts. The demo script runs inside the API container.
 
 For a controlled installation, build the single server image with `docker build -t localhost/aftercheck:local .`. Use separate service definitions or a process supervisor for external PostgreSQL. Set mode explicitly and remove all demo receiver settings. Use the same pinned release and schema in each process.
 
